@@ -15,25 +15,24 @@ MODEL = "qwen2.5:7b"
 def health():
     return {"status": "ok"}
 
+
 # 5. 定义 /chat 的请求体格式：{"question": "..."}
 class ChatRequest(BaseModel):
     question: str
-
+    history: list = []   
+# 历史消息 [{"role":"user"/"assistant","content":...}]
 # 6. 定义 /chat：POST，接收问题 → 调 Ollama → 返回回答
 @app.post("/chat")
 def chat(req: ChatRequest):
-    # 1. 检索：找到相关资料（top-3）
     docs = retrieve(req.question, top_k=3)
-    context = "\n".join(docs)
+    context = "\n".join(d["text"] for d in docs)   # 只取文本拼上下文
 
-    # 2. 构造"带上下文"的提示词（关键：约束模型只用资料回答）
-    prompt = (
-        f"请仅基于以下资料回答用户问题；如果资料里没有答案，"
-        f"直接回答'未找到相关信息'。\n\n资料：\n{context}\n\n问题：{req.question}"
-    )
-    payload = {"model": MODEL, "messages": [{"role": "user", "content": prompt}]}
+    # 组装消息：系统指令 + 历史（最近 6 条防超限）+ 当前问题
+    messages = [{"role": "system", "content": "你是知识库问答助手，请仅基于资料回答；资料里没有就回答'未找到相关信息'。"}]
+    messages += req.history[-6:]                      # 只保留最近 6 条
+    messages.append({"role": "user", "content": f"资料：\n{context}\n\n问题：{req.question}"})
+
+    payload = {"model": MODEL, "messages": messages}
     resp = requests.post(OLLAMA_URL, json=payload, timeout=60)
     answer = resp.json()["choices"][0]["message"]["content"]
-
-    # 3. 返回回答 + 引用来源
-    return {"answer": answer, "citations": docs}
+    return {"answer": answer, "citations": docs}   # citations 带 source

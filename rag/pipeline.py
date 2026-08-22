@@ -50,8 +50,9 @@ def retrieve(query, top_k=3, recall_n=6):
 
     # 1. 向量路：Milvus 检索 top-N
     q_vec = model.encode([query], return_dense=True)["dense_vecs"][0]
-    vec_res = client.search("kb_bge", data=[q_vec.tolist()], limit=recall_n, output_fields=["text"])
-    vec_rank = {hit["entity"]["text"]: i for i, hit in enumerate(vec_res[0])}
+    vec_res = client.search("kb_bge", data=[q_vec.tolist()], limit=recall_n, output_fields=["text", "source"])
+    vec_rank = {hit["entity"]["text"]: i for i, hit in enumerate(vec_res[0])}   # 排名（RRF 融合用）
+    text_source = {hit["entity"]["text"]: hit["entity"].get("source", "未知") for hit in vec_res[0]}  # 来源（溯源用）
 
     # 2. BM25 路：全量打分排名
     scores = bm25.get_scores(list(jieba.cut(query)))
@@ -73,4 +74,4 @@ def retrieve(query, top_k=3, recall_n=6):
     r_scores = reranker.compute_score(pairs)
     ordered = [d for _, d in sorted(zip(r_scores, candidates), key=lambda x: x[0], reverse=True)]
 
-    return ordered[:top_k]
+    return [{"text": d, "source": text_source.get(d, "未知")} for d in ordered[:top_k]]
