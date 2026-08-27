@@ -1,4 +1,7 @@
 # 1. 导入 FastAPI、Pydantic、requests
+import time, logging
+logger = logging.getLogger("smartkb")
+logging.basicConfig(level=logging.INFO)
 from fastapi import FastAPI          # FastAPI 主框架
 from pydantic import BaseModel       # 用于定义请求体格式
 import requests                      # 用来调用 Ollama 的 HTTP 接口
@@ -33,17 +36,27 @@ class ChatRequest(BaseModel):
 # 历史消息 [{"role":"user"/"assistant","content":...}]
 # 6. 定义 /chat：POST，接收问题 → 调 Ollama → 返回回答
 @app.post("/chat")
-@limiter.limit("20/minute")          # 每分钟最多 20 次
-def chat(request: Request, req: ChatRequest):   # ← 注意多了 request 参数
-    docs = retrieve(req.question, top_k=3)
-    context = "\n".join(d["text"] for d in docs)   # 只取文本拼上下文
+@limiter.limit("20/minute")
+def chat(request: Request, req: ChatRequest):
+    try:
+        # 1. 检索
+        docs = retrieve(req.question, top_k=3)
+        context = "\n".join(d["text"] for d in docs)
 
-    # 组装消息：系统指令 + 历史（最近 6 条防超限）+ 当前问题
-    messages = [{"role": "system", "content": "你是知识库问答助手。请基于资料理解后，用自己的话组织回答：先给出直接结论，再补充关键细节；不要逐字照抄资料，但回答必须忠于资料内容、不得编造。资料里没有相关信息时，回答'未找到相关信息'。"}]
-    messages += req.history[-6:]                      # 只保留最近 6 条
-    messages.append({"role": "user", "content": f"资料：\n{context}\n\n问题：{req.question}"})
+        # 2. 组装消息（含防工具幻觉提示词）
+        messages = [{"role": "system", "content": "你是知识库问答助手。请基于资料理解后，用自己的话组织回答；不要逐字照抄，但必须忠于资料、不得编造。资料里没有相关信息时回答'未找到相关信息'。你没有工具调用能力，不要编造任何工具或接口。"}]
+        messages += req.history[-6:]
+        messages.append({"role": "user", "content": f"资料：\n{context}\n\n问题：{req.question}"})
 
-    payload = {"model": MODEL, "messages": messages}
-    resp = requests.post(OLLAMA_URL, json=payload, timeout=60)
-    answer = resp.json()["choices"][0]["message"]["content"]
-    return {"answer": answer, "citations": docs}   # citations 带 source
+        # 3. 调 Ollama（失败自动重试 1 次）
+        payload = {"model": MODEL, "messages": messages}
+        try:
+            resp = requests.post(OLLAMA_URL, json=payload, timeout=60)
+        except requests.ConnectionError:
+            resp = requests.post(OLLAMA_URL, json=payload, timeout=60)  # 重试 1 次
+        answer = resp.json()["choices"][0]["message"]["content"]
+                logger.info(f"chat | 耗时{time.time()-start:.1f}s | 命中{len(docs)}文档 | q={req.question[:30]}")
+        return {"answer": answer, "citations": docs}
+    except Exception as e:
+        # 4. 兜底：任何异常返回友好错误，不 500
+        return JSONResponse(status_code=503, content={"error": f"服务暂时不可用：{type(e).__name__}"})

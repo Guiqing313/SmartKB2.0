@@ -1,5 +1,6 @@
 # rag/ingest.py —— 真实文档入库：读取 → 分块 → bge-m3 → Milvus
 import os
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from FlagEmbedding import BGEM3FlagModel
 from pymilvus import MilvusClient
 
@@ -10,13 +11,15 @@ CHUNK_SIZE = 500      # 每块 500 字符
 OVERLAP = 50          # 重叠 50 字符
 
 def split_text(text, source):
-    """按字符分块，带 overlap（避免切断语义）"""
+    """语义分块：优先在段落/句子边界切，避免切断语义"""
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=500,
+        chunk_overlap=50,
+        separators=["\n\n", "\n", "。", "！", "？", "，", " ", ""],  # 优先在边界切
+    )
     chunks = []
-    start = 0
-    while start < len(text):
-        end = start + CHUNK_SIZE
-        chunks.append({"text": text[start:end], "source": source})
-        start = end - OVERLAP
+    for piece in splitter.split_text(text):
+        chunks.append({"text": piece, "source": source})
     return chunks
 
 def load_all_docs():

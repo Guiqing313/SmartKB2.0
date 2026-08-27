@@ -1,5 +1,6 @@
 # rag/pipeline.py —— 检索流水线（Step2：向量 + BM25 + RRF + 重排）
 import jieba
+import requests
 from rank_bm25 import BM25Okapi
 from FlagEmbedding import BGEM3FlagModel, FlagReranker
 from pymilvus import MilvusClient
@@ -42,8 +43,18 @@ def get_reranker():
         _reranker = FlagReranker("D:/codex使用文件夹/SmartKB2.0/models/bge-reranker-large", use_fp16=True)
     return _reranker
 
+def rewrite_query(query):
+    """HyDE 查询改写：LLM 生成更适合检索的查询"""
+    prompt = f"请把下面的问题改写成更适合检索的查询（补充关键词、明确意图），只输出改写后的查询，不要多余内容：\n{query}"
+    resp = requests.post(
+        "http://localhost:11434/v1/chat/completions",
+        json={"model": "qwen2.5:7b", "messages": [{"role": "user", "content": prompt}]},
+        timeout=30,
+    )
+    return resp.json()["choices"][0]["message"]["content"].strip()
 def retrieve(query, top_k=3, recall_n=6):
     """混合检索：向量 + BM25 → RRF 融合 → 重排 → top_k"""
+    query = rewrite_query(query)
     model = get_model()
     client = get_client()
     bm25, docs = get_bm25()
