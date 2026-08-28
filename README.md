@@ -95,15 +95,6 @@ assets/       项目截图等资源
 - [x] 防注入 / 限流 / 错误处理 / 日志
 - [x] 文件上传入库 / 自动化测试
 - [x] RAGAS 评测闭环
-- [ ] QLoRA 微调（LLaMA-Factory / unsloth）
-- [ ] SSE 流式输出
-- [ ] Docker 化部署
-
-## ⚠️ 已知限制
-
-- `answer_relevancy` 指标因本地 Ollama 嵌入接口与 RAGAS 兼容问题暂缺（换云服务可补齐）
-- Milvus Lite 数据库需放在纯英文路径（faiss 不支持中文路径写索引）
-- 评测集当前为 20 题分层样本，后续可扩展
 
 ## 📄 License
 
