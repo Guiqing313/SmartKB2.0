@@ -60,3 +60,24 @@ def main():
 
 if __name__ == "__main__":
     main()
+def ingest_file(file_path):
+    """把单个文件追加入库（不重建集合），返回入库块数"""
+    import os
+    from rag.pipeline import get_client, get_model
+
+    with open(file_path, encoding='utf-8') as f:
+        text = f.read()
+    chunks = split_text(text, os.path.basename(file_path))
+
+    texts = [c["text"] for c in chunks]
+    vecs = get_model().encode(texts, return_dense=True)["dense_vecs"]
+
+    client = get_client()
+    rows = client.query("kb_bge", filter="id >= 0", output_fields=["id"])
+    start_id = max([r["id"] for r in rows], default=0)
+    new_rows = [
+        {"id": start_id + i + 1, "vector": vecs[i].tolist(), "text": texts[i], "source": chunks[i]["source"]}
+        for i in range(len(texts))
+    ]
+    client.insert("kb_bge", new_rows)
+    return len(new_rows)    
